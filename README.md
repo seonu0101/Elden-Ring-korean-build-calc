@@ -81,6 +81,7 @@ er-sin.com 사이트에서는 `/calc/*`를 배포한 사이트로 프록시한�
 | 한국어 이름 (게임 한국어판 공식, 아이템 1,557개·무기군 42개, 본편·DLC·타니쉬드 에디션) | 게임 파일 `GamemsgkorKR`, `engUS` (UXM Selective Unpack으로 추출, WitchyBND로 푼 `.fmg`) | `src/data/names-ko.generated.json`, `scripts/import-korean-names.mjs`, `scripts/fmg.mjs`, `docs/names.md` |
 | 버프 지속 시간 26개 (원본에 값이 없는 것만) | Fextralife Elden Ring Wiki — [Buffs and Debuffs](https://eldenring.wiki.fextralife.com/Buffs_and_Debuffs) 18개, [Crystal Tears](https://eldenring.wiki.fextralife.com/Crystal_Tears) 영약 8개 (2026-10-16 확인) | `src/data/buff-durations.wiki.json` |
 | 수집 분석기 탭 (세이브 파일로 수집 현황 분석) | Tarnished Ledger v2.5.0 — [ngj7730-bit.github.io](https://ngj7730-bit.github.io/) (만든 사람의 허락을 받아 사용, 디자인과 파일 이름 제한만 바꿈). 실행 중에 [CyberGiant7/Elden-Ring-Automatic-Checklist](https://github.com/CyberGiant7/Elden-Ring-Automatic-Checklist)의 체크리스트 데이터와 [ELDEN RING Wiki (wiki.gg)](https://eldenring.wiki.gg/)를 불러온다 | `public/ledger/index.html`, `scripts/restyle-ledger.mjs` |
+| 생명력·정신력·지구력별 HP·FP·스태미나·장비 중량 표 (검증용) | [Google 시트 Vigor / Mind / Endurance](https://docs.google.com/spreadsheets/d/1bsi5OOMfuBma4e0c-FSxiofAitOeDpvruQphBRF-Los/edit) — 계산은 원본 사이트의 능력치 곡선(#100·#101·#104·#220)이고, 1~99가 시트와 모두 같은 것을 확인했다 | `src/data/vitals.ts`, `tests/vitals.spec.ts` |
 | 게임 이름·아이콘 | ELDEN RING © Bandai Namco Entertainment Inc. / © FromSoftware, Inc. | — |
 
 버프 지속 시간은 원본 사이트 값이 우선이다. 원본에 없을 때만 위키 값을 쓴다 (`src/data/buffDurations.ts`).

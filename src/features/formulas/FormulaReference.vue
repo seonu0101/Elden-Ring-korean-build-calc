@@ -13,6 +13,8 @@ import { AFFINITY_LABELS } from '@/data/labels'
 import { itemName, nameLanguage, weaponTypeName } from '@/data/names'
 import { TALISMAN_ATTRIBUTE_LABELS } from '@/data/talismanEffects'
 import { reinforcementRates } from '@/data/upgrade'
+import { EQUIP_LOAD_GRAPH } from '@/data/equipLoad'
+import { VITAL_GRAPH, vitalTable, vitalValue } from '@/data/vitals'
 import { STACK_GROUPS } from '@/data/buffStacking'
 import type { BuffItem, WeaponItem } from '@/types'
 import { num, statGraphSteps } from './formulas'
@@ -83,6 +85,26 @@ const DEFENSE_CURVES = [
   { id: GRAPH.arcane, title: '신성 = 기본 + ⌊곡선 #135(신비)⌋', variable: '신비' },
 ].map((c) => ({ ...c, pieces: curvePieces(c.id, 1, c.variable) }))
 
+/** HP·FP·스태미나·장비 중량 곡선: 정확한 구간 식 */
+const VITAL_CURVES = [
+  { id: VITAL_GRAPH.hp, title: '최대 HP = ⌊곡선 #100(생명력) × HP 배율⌋', variable: '생명력' },
+  { id: VITAL_GRAPH.fp, title: '최대 FP = ⌊곡선 #101(정신력) × FP 배율⌋', variable: '정신력' },
+  { id: VITAL_GRAPH.stamina, title: '최대 스태미나 = ⌊곡선 #104(지구력) × 스태미나 배율⌋', variable: '지구력' },
+  { id: EQUIP_LOAD_GRAPH, title: '최대 장비 중량 = 곡선 #220(지구력) × 장비 중량 배율 (버리지 않음)', variable: '지구력' },
+].map((c) => ({ ...c, pieces: curvePieces(c.id, 1, c.variable) }))
+const VITAL_ROWS = vitalTable()
+const CRIMSON_AMBER = ITEMS_BY_ID.get('crimson-amber-medallion')!
+/** 예: 생명력 40, 정신력 20, 지구력 25 */
+const exVitals = {
+  hp: vitalValue('hp', 40),
+  hpRaw: curveAt(VITAL_GRAPH.hp, 40, 1),
+  hpBuffed: vitalValue('hp', 40, 1.06),
+  fp: vitalValue('fp', 20),
+  fpRaw: curveAt(VITAL_GRAPH.fp, 20, 1),
+  stamina: vitalValue('stamina', 25),
+  staminaRaw: curveAt(VITAL_GRAPH.stamina, 25, 1),
+}
+
 /** 양손 근력 보너스가 없는 무기군·무기 (이름 언어 설정을 따른다) */
 const noTwoHandTypes = computed(() => NO_TWO_HAND_BONUS_TYPES.map(weaponTypeName).join('·'))
 const noTwoHandWeapons = computed(() =>
@@ -149,6 +171,7 @@ const SECTIONS = [
   ['damage', '실제 데미지'],
   ['effects', '탈리스만·버프'],
   ['weight', '무게·강인도'],
+  ['vitals', 'HP·FP·스태미나'],
   ['tables', '참고 표'],
 ] as const
 </script>
@@ -443,9 +466,62 @@ const SECTIONS = [
       <div class="fr__formula">강인도 = ⌊Σ 장착한 방어구 강인도⌋</div>
     </section>
 
+    <!-- HP·FP·스태미나·장비 중량 -->
+    <section id="fr-vitals" class="fr__section" data-testid="fr-vitals">
+      <h3>11. HP·FP·스태미나·장비 중량</h3>
+      <div v-for="c in VITAL_CURVES" :key="c.id" class="fr__curve" :data-testid="`fr-vital-curve-${c.id}`">
+        <div class="fr__formula">{{ c.title }}</div>
+        <div v-for="(piece, i) in c.pieces" :key="i" class="fr__piece">
+          <span class="fr__piece-range">{{ piece.range }}</span>
+          <span class="fr__piece-expr">{{ piece.expr }}</span>
+        </div>
+      </div>
+      <ul class="fr__notes">
+        <li>
+          능력치는 탈리스만·버프를 더한 최종 능력치(최대 99)를 씁니다. 배율은 "{{ attr('Maximum Health') }}", "{{
+            attr('Maximum Focus')
+          }}", "{{ attr('Maximum Stamina') }}", "{{ attr('Maximum Equip Load') }}" 효과를 곱한 값입니다 (예: {{ itemName(CRIMSON_AMBER) }} HP ×1.06).
+        </li>
+        <li>장비 중량 단계: 무게 / 최대 장비 중량이 30% 미만 가벼움, 70% 미만 보통, 100% 미만 무거움, 그 이상 중량 과다.</li>
+        <li>아래 표의 HP·FP·스태미나는 배율 없이(×1) 계산한 값이고, 1~99 모두 게임 데이터와 같습니다.</li>
+      </ul>
+      <div class="fr__example" data-testid="fr-vitals-example">
+        <div class="fr__example-title">예: 생명력 40 · 정신력 20 · 지구력 25</div>
+        <div>HP = ⌊{{ exVitals.hpRaw.expr }} = {{ num(exVitals.hpRaw.value) }}⌋ = <b>{{ exVitals.hp }}</b> ({{ itemName(CRIMSON_AMBER) }} ×1.06이면 ⌊{{ num(exVitals.hpRaw.value * 1.06) }}⌋ = {{ exVitals.hpBuffed }})</div>
+        <div>FP = ⌊{{ exVitals.fpRaw.expr }} = {{ num(exVitals.fpRaw.value) }}⌋ = <b>{{ exVitals.fp }}</b></div>
+        <div>스태미나 = ⌊{{ exVitals.staminaRaw.expr }} = {{ num(exVitals.staminaRaw.value) }}⌋ = <b>{{ exVitals.stamina }}</b></div>
+      </div>
+
+      <details class="fr__details" open>
+        <summary>능력치 1~99 표 (옆의 작은 숫자는 바로 앞 능력치보다 늘어난 양)</summary>
+        <div class="fr__scroll fr__scroll--tall">
+          <table class="fr__table" data-testid="fr-vitals-table">
+            <thead>
+              <tr>
+                <th class="num">능력치</th>
+                <th class="num">HP (생명력)</th>
+                <th class="num">FP (정신력)</th>
+                <th class="num">스태미나 (지구력)</th>
+                <th class="num">장비 중량 (지구력)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in VITAL_ROWS" :key="r.stat">
+                <th class="num">{{ r.stat }}</th>
+                <td class="num">{{ r.hp }} <small class="fr__gain">+{{ r.gain.hp }}</small></td>
+                <td class="num">{{ r.fp }} <small class="fr__gain">+{{ r.gain.fp }}</small></td>
+                <td class="num">{{ r.stamina }} <small class="fr__gain">+{{ r.gain.stamina }}</small></td>
+                <td class="num">{{ r.equipLoad.toFixed(1) }} <small class="fr__gain">+{{ r.gain.equipLoad.toFixed(1) }}</small></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
     <!-- 표 -->
     <section id="fr-tables" class="fr__section" data-testid="fr-tables">
-      <h3>11. 참고 표</h3>
+      <h3>12. 참고 표</h3>
 
       <details class="fr__details" open>
         <summary>강화 배율 (일반 무기 강화 표 0)</summary>
@@ -703,6 +779,20 @@ const SECTIONS = [
 .fr__scroll {
   margin-top: 6px;
   overflow-x: auto;
+}
+.fr__scroll--tall {
+  max-height: 460px;
+  overflow-y: auto;
+}
+.fr__scroll--tall thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.fr__gain {
+  margin-left: 2px;
+  font-size: 10px;
+  color: var(--text-faint);
 }
 .fr__table {
   border-collapse: collapse;
