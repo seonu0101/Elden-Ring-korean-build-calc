@@ -11,6 +11,9 @@ import { weaponStats } from '@/features/weaponTable/weaponTable'
 import { useCharacterStore } from '@/stores/character'
 import { ATTRIBUTE_KEYS, ATTRIBUTE_LABELS, useStatsStore } from '@/stores/stats'
 import type { AffinityName, WeaponItem } from '@/types'
+import AffinityRankPanel from './AffinityRankPanel.vue'
+import MatchmakingPanel from './MatchmakingPanel.vue'
+import SpellBuffPanel from './SpellBuffPanel.vue'
 import WeaponAttackCard from './WeaponAttackCard.vue'
 
 const stats = useStatsStore()
@@ -51,6 +54,12 @@ const pickedWeapon = computed(() => {
   return WEAPONS.find((w) => w.name.toLowerCase() === q || koreanName(w)?.toLowerCase() === q) ?? null
 })
 const pickedAffinity = ref<AffinityName>('Standard')
+/** 최적 변질에서 고를 무기: 장착 무기와 직접 고른 무기 */
+const affinityOptions = computed(() => [
+  ...equippedCards.value.map((c) => ({ key: c.key, label: c.title, weapon: c.weapon })),
+  ...(pickedWeapon.value ? [{ key: 'picked', label: '직접 고름', weapon: pickedWeapon.value }] : []),
+])
+
 const pickedCard = computed(() => {
   const w = pickedWeapon.value
   if (!w) return null
@@ -199,6 +208,8 @@ function numberFrom(event: Event) {
       <button type="button" class="btn" @click="stats.resetAttributes()">
         {{ chosenClass ? '태생 초기 능력치로' : '능력치 초기화' }}
       </button>
+
+      <MatchmakingPanel />
     </section>
 
     <section class="sv__results" aria-label="공격력">
@@ -244,6 +255,10 @@ function numberFrom(event: Event) {
         />
       </div>
       <p v-else-if="pickQuery.trim()" class="sv__empty">일치하는 무기가 없습니다. 목록에서 골라 주세요.</p>
+
+      <AffinityRankPanel :options="affinityOptions" />
+
+      <SpellBuffPanel :equipped="equippedCards" />
 
       <p class="sv__note">
         요구 능력치가 모자란 속성은 공격력이 40% 줄고, 출혈·독·수면·발광

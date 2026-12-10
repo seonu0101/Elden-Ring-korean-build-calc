@@ -19,6 +19,10 @@ import { characterResistances, DISCOVERY_GRAPH, enduranceForRoll, itemDiscovery,
 import { hitsToKill } from '@/data/damage'
 import { RESISTANCE_LABELS } from '@/data/labels'
 import { STACK_GROUPS } from '@/data/buffStacking'
+import { calculateSpellBuff, SPELL_BUFF_UNMET } from '@/data/spellBuff'
+import { AVERAGE_PVE_DEFENSE, AVERAGE_PVE_NEGATION, rankAffinities } from '@/data/optimalAffinity'
+import { matchmakingRanges, rangeText, somberToRegular, WEAPON_UPPER_RANGE, weaponLowerRange } from '@/data/matchmaking'
+import { NEGATION_LABELS } from '@/data/labels'
 import type { BuffItem, WeaponItem } from '@/types'
 import { num, statGraphSteps } from './formulas'
 
@@ -115,6 +119,36 @@ const RESIST_STAT_LABELS = { vigor: '생명력', endurance: '지구력', mind: '
 const exDiscovery = itemDiscovery(EX_VAGABOND.arcane)
 const exRoll = { weight: 40, medium: enduranceForRoll(40, 'medium'), light: enduranceForRoll(40, 'light') }
 
+/** 주문 보정 예: 운석 지팡이 +0 지력 60, 황금률의 성인 +10 지력 30 · 신앙 30 */
+const METEORITE_STAFF = WEAPONS.find((w) => w.name === 'Meteorite Staff')!
+const GOLDEN_ORDER_SEAL = WEAPONS.find((w) => w.name === 'Golden Order Seal')!
+const EX_SPELL_STATS = { strength: 12, dexterity: 10, intelligence: 60, faith: 10, arcane: 10 }
+const exSpell = calculateSpellBuff(METEORITE_STAFF, 'Standard', 0, EX_SPELL_STATS)!
+const exSpellCurves = exSpell.terms.map((t) => curveAt(t.graphId, t.value, 100))
+const exSpellUnmet = calculateSpellBuff(METEORITE_STAFF, 'Standard', 0, { ...EX_SPELL_STATS, intelligence: 15 })!
+const exHybrid = calculateSpellBuff(GOLDEN_ORDER_SEAL, 'Standard', 10, { ...EX_SPELL_STATS, intelligence: 30, faith: 30 })!
+
+/** 최적 변질 예: 우치가타나 +25, 근력 20 · 기량 20, 상대 방어력 120 · 경감률 0, 참격 */
+const exAffinityRows = rankAffinities({
+  weapon: UCHIGATANA,
+  upgrade: { regular: 25, somber: 10 },
+  stats: EX_STATS,
+  twoHanded: false,
+  motionValue: 100,
+  defense: { physical: 120, magic: 120, fire: 120, lightning: 120, holy: 120 },
+  negation: { physical: 0, strike: 0, slash: 0, pierce: 0, magic: 0, fire: 0, lightning: 0, holy: 0 },
+  physicalType: 'Slash',
+})
+
+const AVERAGE_PVE_NEGATION_TEXT = (Object.keys(AVERAGE_PVE_NEGATION) as (keyof typeof AVERAGE_PVE_NEGATION)[])
+  .map((t) => `${NEGATION_LABELS[t]} ${AVERAGE_PVE_NEGATION[t]}`)
+  .join(' · ')
+
+/** 매칭 범위 예: 레벨 150 · +25, 레벨 9 · +1 */
+const exMatch = matchmakingRanges(150, 25)
+const exMatchLow = matchmakingRanges(9, 1)
+const MATCH_UPGRADE_ROWS = WEAPON_UPPER_RANGE.map((upper, u) => ({ u, lower: weaponLowerRange(u), upper, somber: matchmakingRanges(1, u).somber }))
+
 /** 양손 근력 보너스가 없는 무기군·무기 (이름 언어 설정을 따른다) */
 const noTwoHandTypes = computed(() => NO_TWO_HAND_BONUS_TYPES.map(weaponTypeName).join('·'))
 const noTwoHandWeapons = computed(() =>
@@ -183,6 +217,9 @@ const SECTIONS = [
   ['weight', '무게·강인도'],
   ['vitals', 'HP·FP·스태미나'],
   ['resist', '내성·발견력·구르기'],
+  ['spell', '주문 보정'],
+  ['affinity', '최적 변질'],
+  ['matchmaking', '매칭 범위'],
   ['tables', '참고 표'],
 ] as const
 </script>
@@ -579,9 +616,138 @@ const SECTIONS = [
       </div>
     </section>
 
+    <!-- 주문 보정 -->
+    <section id="fr-spell" class="fr__section" data-testid="fr-spell">
+      <h3>13. 주문 보정</h3>
+      <p class="fr__text">지팡이·성인(과 마술을 쓰는 카리아 마술검)의 주문 보정입니다. 마술·기도 공격력은 주문 모션 값 × 주문 보정 ÷ 100입니다.</p>
+      <div class="fr__formula">능력치 한 줄 = 보정 계수 × 보정 강화 배율 × 마력 보정 곡선값(능력치)</div>
+      <div class="fr__formula">주문 보정 = 100 + 100 × Σ 능력치 줄 (마력을 보정하는 능력치만)</div>
+      <div class="fr__formula">요구 능력치 미달: 주문 보정 = 100 × (1 − {{ num(-SPELL_BUFF_UNMET) }}) = {{ 100 * (1 + SPELL_BUFF_UNMET) }}</div>
+      <div class="fr__formula">지력만 = 100 + 100 × 지력 줄 · 신앙만 = 100 + 100 × 신앙 줄</div>
+      <ul class="fr__notes">
+        <li>무기 공격력의 마력 속성과 같은 보정 속성 표·곡선을 씁니다 (곡선 번호는 촉매마다 다릅니다, 6번).</li>
+        <li>지력·신앙을 둘 다 보정하는 촉매(황금률의 성인, 죽음의 왕자의 지팡이 등)에서 한쪽 능력치만 쓰는 주문은 지력만·신앙만 값을 씁니다.</li>
+        <li>양손으로 들면 근력 1.5배가 들어갑니다. 화면에는 소수점을 버린 값을 보여 줍니다.</li>
+        <li>최적 촉매 순위는 모든 촉매를 표준 변질·설정한 강화 단계로 계산해 높은 순으로 늘어놓습니다.</li>
+      </ul>
+      <div class="fr__example" data-testid="fr-spell-example">
+        <div class="fr__example-title">예: {{ itemName(METEORITE_STAFF) }} +0, 지력 60</div>
+        <div v-for="(t, i) in exSpell.terms" :key="t.stat">
+          {{ t.stat === 'strength' ? '근력' : '지력' }} 줄 = {{ num(t.coefficient) }} × {{ num(t.scalingRate) }} × {{ num(t.graph) }} = {{ num(t.term) }}
+          <div class="fr__example-curve">곡선 #{{ t.graphId }}({{ t.value }}) = {{ exSpellCurves[i]!.expr }} = {{ num(t.graph) }}</div>
+        </div>
+        <div>
+          주문 보정 = 100 + 100 × ({{ exSpell.terms.map((t) => num(t.term)).join(' + ') }}) = {{ num(exSpell.value) }} →
+          <b>{{ Math.floor(exSpell.value + 1e-9) }}</b>
+        </div>
+        <div class="fr__example-sub">지력이 15면 (요구 18) → <b>{{ exSpellUnmet.value }}</b></div>
+        <div class="fr__example-sub">
+          {{ itemName(GOLDEN_ORDER_SEAL) }} +10, 지력 30 · 신앙 30 → 주문 보정 <b>{{ Math.floor(exHybrid.value + 1e-9) }}</b> · 지력만
+          {{ Math.floor(exHybrid.intOnly + 1e-9) }} · 신앙만 {{ Math.floor(exHybrid.faithOnly + 1e-9) }}
+        </div>
+      </div>
+    </section>
+
+    <!-- 최적 변질 -->
+    <section id="fr-affinity" class="fr__section" data-testid="fr-affinity">
+      <h3>14. 최적 변질</h3>
+      <p class="fr__text">스탯 화면 "최적 변질"에서 무기 하나를 변질마다 계산해 실제 피해가 큰 순으로 늘어놓습니다.</p>
+      <div class="fr__formula">변질마다: 공격력 = 3번 식 (그 변질의 수치·강화 배율·보정 곡선, 지금 능력치·강화 단계·잡기)</div>
+      <div class="fr__formula">피해 = 8번 식 (모션 값, 상대 방어력·경감률, 물리 공격 종류, 버프·젖음)</div>
+      <div class="fr__formula">순위: 피해 큰 순 (같으면 공격력 큰 순) · 공격력 순을 고르면 그 반대</div>
+      <ul class="fr__notes">
+        <li>강화 단계는 스탯 화면 설정을 그 변질의 최대 강화까지 씁니다. 변질할 수 없는 무기는 표준 하나만 나옵니다.</li>
+        <li>요구 능력치가 모자란 변질은 그 속성 공격력이 40% 줄어든 값으로 계산합니다 (3번).</li>
+        <li>
+          순위는 소수점을 버리기 전 피해로 매깁니다. 공격력이 높아도 상대 방어력·경감률에 따라 순위가 바뀝니다 (속성이 나뉘면
+          속성마다 방어 배율 f(r)이 낮아집니다).
+        </li>
+        <li>
+          "평균 PvE"는 방어력 {{ AVERAGE_PVE_DEFENSE }}(모든 속성), 경감률
+          {{ AVERAGE_PVE_NEGATION_TEXT }}%입니다.
+        </li>
+        <li>상태이상 축적치는 순위에 넣지 않습니다.</li>
+      </ul>
+      <div class="fr__example" data-testid="fr-affinity-example">
+        <div class="fr__example-title">예: {{ itemName(UCHIGATANA) }} +25, 근력 20 · 기량 20 · 지력·신앙·신비 10, 상대 방어력 120 · 경감률 0, 참격</div>
+        <div v-for="(r, i) in exAffinityRows.slice(0, 4)" :key="r.affinity">
+          {{ i + 1 }}. {{ AFFINITY_LABELS[r.affinity] }}: 공격력 {{ r.attack.total }} → 피해 <b>{{ r.damage.total }}</b>
+        </div>
+        <div class="fr__example-sub">
+          … {{ exAffinityRows.length }}. {{ AFFINITY_LABELS[exAffinityRows[exAffinityRows.length - 1]!.affinity] }}: 공격력
+          {{ exAffinityRows[exAffinityRows.length - 1]!.attack.total }} → 피해 {{ exAffinityRows[exAffinityRows.length - 1]!.damage.total }}
+        </div>
+      </div>
+    </section>
+
+    <!-- 매칭 범위 -->
+    <section id="fr-matchmaking" class="fr__section" data-testid="fr-matchmaking">
+      <h3>15. 매칭 범위</h3>
+      <p class="fr__text">
+        스탯 화면 "매칭 범위"입니다. 레벨 L은 1~713, 강화는 가진 무기 중 가장 높은 일반 강화 단계(특수 무기는 ⌊단계 × 2.5⌋)입니다.
+      </p>
+      <div class="fr__formula">소환 사인 — 내가 소환: L × 0.9 − 10 ~ L × 1.1 + 10 · 나를 소환: (L − 10) ÷ 1.1 ~ (L + 10) ÷ 0.9</div>
+      <div class="fr__formula">암호 반지 — 위 식에서 10 대신 15</div>
+      <div class="fr__formula">소환 범위는 최소 1, 최대 305 · L ≥ 306이면 306 ~ 713</div>
+      <div class="fr__formula">침입 — 내가 침입: L × 0.9 ~ L × 1.1 + 20 · 나에게 침입: (L − 20) ÷ 1.1 ~ L ÷ 0.9</div>
+      <div class="fr__formula">침입 범위는 최소 1, 최대 300 · L ≥ 301이면 301 ~ 713</div>
+      <div class="fr__formula">콜로세움 = 소환 사인 두 범위를 합친 것 (작은 하한 ~ 큰 상한)</div>
+      <div class="fr__formula">무기 특수 하한 = ⌈일반 하한 × 0.4⌉ · 특수 상한 = ⌊(일반 상한 + 0.5) × 0.4⌋</div>
+      <ul class="fr__notes">
+        <li>
+          화면 값은 반올림합니다. 소환 사인·침입은 "내가"의 상한에서 0.01을 빼고, "나를"의 하한에 0.05를 더한 뒤 반올림합니다. 암호
+          반지와 콜로세움은 그대로 반올림합니다.
+        </li>
+        <li>암호 반지 범위는 검증되지 않은 값입니다.</li>
+        <li>
+          무기 강화 범위의 상한은 아래 표의 값이고, 하한은 상한이 그 단계인 첫 단계입니다 (없으면 상한이 그 단계 + 1인 첫 단계, 그것도
+          없으면 0). +0은 표의 +0 줄을 씁니다.
+        </li>
+      </ul>
+      <div class="fr__example" data-testid="fr-matchmaking-example">
+        <div class="fr__example-title">예: 레벨 150 · +25</div>
+        <div>
+          소환 사인: 150 × 0.9 − 10 = 125 ~ 150 × 1.1 + 10 = 175 → 내가 <b>{{ rangeText(exMatch.summon.summoning) }}</b> · 나를
+          (140 ÷ 1.1 ~ 160 ÷ 0.9) <b>{{ rangeText(exMatch.summon.summonedBy) }}</b>
+        </div>
+        <div>암호 반지: 내가 {{ rangeText(exMatch.cipherRing.summoning) }} · 나를 {{ rangeText(exMatch.cipherRing.summonedBy) }}</div>
+        <div>
+          침입: 150 × 0.9 = 135 ~ 150 × 1.1 + 20 = 185 → 내가 <b>{{ rangeText(exMatch.invasion.invading) }}</b> · 나에게 (130 ÷ 1.1 ~ 150 ÷
+          0.9) <b>{{ rangeText(exMatch.invasion.invadedBy) }}</b>
+        </div>
+        <div>콜로세움 {{ rangeText(exMatch.colosseum) }} · 무기 +{{ rangeText(exMatch.weapon) }} · 특수 +{{ rangeText(exMatch.somber) }}</div>
+        <div class="fr__example-sub">
+          레벨 9 · +1: 소환 {{ rangeText(exMatchLow.summon.summoning) }} / {{ rangeText(exMatchLow.summon.summonedBy) }} · 침입
+          {{ rangeText(exMatchLow.invasion.invading) }} / {{ rangeText(exMatchLow.invasion.invadedBy) }} · 무기 +{{ rangeText(exMatchLow.weapon) }}
+          · 특수 +{{ rangeText(exMatchLow.somber) }} · 특수 +4 무기 = 일반 +{{ somberToRegular(4) }}
+        </div>
+      </div>
+      <details class="fr__details">
+        <summary>무기 강화 범위 표 (일반 0~25)</summary>
+        <div class="fr__scroll">
+          <table class="fr__table" data-testid="fr-matchmaking-table">
+            <thead>
+              <tr>
+                <th>내 강화</th>
+                <th class="num">일반 범위</th>
+                <th class="num">특수 범위</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in MATCH_UPGRADE_ROWS" :key="r.u">
+                <td>+{{ r.u }}</td>
+                <td class="num">+{{ r.lower }} ~ +{{ r.upper }}</td>
+                <td class="num">+{{ r.somber.min }} ~ +{{ r.somber.max }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
     <!-- 표 -->
     <section id="fr-tables" class="fr__section" data-testid="fr-tables">
-      <h3>13. 참고 표</h3>
+      <h3>16. 참고 표</h3>
 
       <details class="fr__details" open>
         <summary>강화 배율 (일반 무기 강화 표 0)</summary>
