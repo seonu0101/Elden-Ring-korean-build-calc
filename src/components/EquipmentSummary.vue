@@ -3,7 +3,9 @@ import { computed, ref } from 'vue'
 import { calculateAttack, partTotal } from '@/data/attackPower'
 import { characterDefense, damageNegation } from '@/data/defense'
 import { calculateEquipLoad, EQUIP_LOAD_ROLL_LABELS } from '@/data/equipLoad'
-import { NEGATION_LABELS, STATUS_LABELS } from '@/data/labels'
+import { characterResistances, enduranceForRoll, itemDiscovery, RESISTANCE_KEYS, RESISTANCE_SOURCES, totalPoise } from '@/data/character'
+import { NEGATION_LABELS, RESISTANCE_LABELS, STATUS_LABELS } from '@/data/labels'
+import { vitalValue } from '@/data/vitals'
 import { itemName } from '@/data/names'
 import { levelFor } from '@/data/upgrade'
 import FormulaPanel from '@/features/formulas/FormulaPanel.vue'
@@ -24,13 +26,52 @@ const defense = computed(() => characterDefense(statsStore.defenseAttributes))
 // 경감률에는 장착 탈리스만·켠 버프의 경감 효과도 넣는다 (예: 황금 맹세 받는 피해 ×0.9)
 const buffs = useBuffsStore()
 
+/** 장착 탈리스만·켠 버프의 효과 합: 배율은 곱, 더하기는 합 (조건이 붙은 효과는 빠져 있다) */
+function effectTotal(attribute: string, model: 'multiplicative' | 'additive') {
+  const lines = buffs.summary.others.filter((o) => o.attribute === attribute && o.model === model)
+  return model === 'multiplicative' ? lines.reduce((m, o) => m * o.total, 1) : lines.reduce((s, o) => s + o.total, 0)
+}
+
 /** 장비 중량: 스탯 화면의 지구력(탈리스만·버프 포함)으로 최대 중량, 장착 무게가 그 몇 %인지 */
-const equipLoad = computed(() => {
-  const multiplier = buffs.summary.others
-    .filter((o) => o.attribute === 'Maximum Equip Load' && o.model === 'multiplicative')
-    .reduce((m, o) => m * o.total, 1)
-  return calculateEquipLoad(statsStore.finalAttributes.endurance, store.totalWeight, multiplier)
+const equipLoadMultiplier = computed(() => effectTotal('Maximum Equip Load', 'multiplicative'))
+const equipLoad = computed(() =>
+  calculateEquipLoad(statsStore.finalAttributes.endurance, store.totalWeight, equipLoadMultiplier.value),
+)
+/** 지금 무게로 보통·가벼운 구르기가 되려면 필요한 지구력 */
+const rollEndurance = computed(() => ({
+  medium: enduranceForRoll(store.totalWeight, 'medium', equipLoadMultiplier.value),
+  light: enduranceForRoll(store.totalWeight, 'light', equipLoadMultiplier.value),
+}))
+
+/** 필요 지구력 문구: 지금 지구력으로 이미 되면 "충족" */
+function rollText(need: number | null) {
+  if (need === null) return '불가'
+  return need <= statsStore.finalAttributes.endurance ? `${need} (충족)` : `${need}`
+}
+
+/** 강인도: 방어구 합 × 강인도 배율 (황소 탈리스만 ×1.333) */
+const poiseMultiplier = computed(() => effectTotal('Poise', 'multiplicative'))
+const poise = computed(() => totalPoise(store.totalPoise, poiseMultiplier.value))
+
+/** 최대 HP·FP·스태미나 (탈리스만·버프 배율 포함), 아이템 발견력 */
+const vitals = computed(() => {
+  const a = statsStore.finalAttributes
+  return {
+    hp: vitalValue('hp', a.vigor, effectTotal('Maximum Health', 'multiplicative')),
+    fp: vitalValue('fp', a.mind, effectTotal('Maximum Focus', 'multiplicative')),
+    stamina: vitalValue('stamina', a.endurance, effectTotal('Maximum Stamina', 'multiplicative')),
+    discovery: itemDiscovery(a.arcane, effectTotal('Item Discovery', 'additive')),
+  }
 })
+
+/** 상태이상 내성: 능력치 + 방어구 + 탈리스만·버프 */
+const resistances = computed(() =>
+  characterResistances(
+    statsStore.defenseAttributes,
+    store.equippedProtectors,
+    Object.fromEntries(RESISTANCE_KEYS.map((k) => [k, effectTotal(RESISTANCE_SOURCES[k].effect, 'additive')])),
+  ),
+)
 const negation = computed(() =>
   damageNegation(
     store.equippedProtectors,
@@ -140,7 +181,38 @@ function confirmReset() {
       </div>
       <div>
         <dt>강인도</dt>
-        <dd data-testid="total-poise">{{ Math.floor(store.totalPoise) }}</dd>
+        <dd
+          data-testid="total-poise"
+          :title="poiseMultiplier !== 1 ? `방어구 ${Math.floor(store.totalPoise)} × ${poiseMultiplier.toFixed(3)}` : undefined"
+        >
+          {{ Math.floor(poise + 1e-9) }}
+        </dd>
+      </div>
+    </dl>
+    <p class="summary__roll-need" data-testid="roll-endurance">
+      보통 구르기:
+      <b>{{ rollText(rollEndurance.medium) }}</b>
+      · 가벼운 구르기:
+      <b>{{ rollText(rollEndurance.light) }}</b>
+      <span class="summary__roll-sub">(필요 지구력, 지금 무게·최대 장비 중량 배율 기준)</span>
+    </p>
+
+    <dl class="summary__vitals" data-testid="vitals">
+      <div>
+        <dt>HP</dt>
+        <dd data-testid="vital-hp">{{ vitals.hp }}</dd>
+      </div>
+      <div>
+        <dt>FP</dt>
+        <dd data-testid="vital-fp">{{ vitals.fp }}</dd>
+      </div>
+      <div>
+        <dt>스태미나</dt>
+        <dd data-testid="vital-stamina">{{ vitals.stamina }}</dd>
+      </div>
+      <div>
+        <dt>발견력</dt>
+        <dd data-testid="vital-discovery">{{ Math.floor(vitals.discovery + 1e-9) }}</dd>
       </div>
     </dl>
 
@@ -162,6 +234,29 @@ function confirmReset() {
       </tbody>
     </table>
     <p class="summary__note">방어력은 스탯 화면의 능력치, 경감률은 장착한 방어구와 탈리스만·켠 버프의 경감 효과로 계산합니다.</p>
+
+    <table class="summary__defense summary__resist" data-testid="resistance-table">
+      <caption>상태이상 내성</caption>
+      <thead>
+        <tr>
+          <th scope="col"></th>
+          <th scope="col" class="num" title="레벨과 능력치로 정해지는 값">기본</th>
+          <th scope="col" class="num" title="장착한 방어구의 합">방어구</th>
+          <th scope="col" class="num" title="탈리스만·켠 버프 (조건 없는 효과만)">효과</th>
+          <th scope="col" class="num">합계</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="k in RESISTANCE_KEYS" :key="k" :data-testid="`resistance-${k}`">
+          <th scope="row">{{ RESISTANCE_LABELS[k] }}</th>
+          <td class="num">{{ resistances[k].base }}</td>
+          <td class="num">{{ resistances[k].armor }}</td>
+          <td class="num" :class="{ 'is-zero': !resistances[k].effects }">{{ resistances[k].effects || '–' }}</td>
+          <td class="num summary__strong">{{ resistances[k].total }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="summary__note">면역은 독·부패, 강건은 출혈·동상, 이성은 수면·발광, 항사는 즉사에 대한 내성입니다.</p>
 
     <div class="summary__status-wrap">
       <table class="summary__defense summary__status" data-testid="status-table">
@@ -260,6 +355,60 @@ function confirmReset() {
 }
 .summary__totals .summary__roll.is-overloaded {
   color: var(--danger);
+}
+.summary__roll-need {
+  margin: -8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.summary__roll-need b {
+  color: var(--text);
+  font-weight: 600;
+}
+.summary__roll-sub {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.summary__vitals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.summary__vitals div {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.summary__vitals dt {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.summary__vitals dd {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.summary__defense td.is-zero {
+  color: var(--text-faint);
+}
+.summary__resist tbody th {
+  white-space: nowrap;
+  width: 3.5em;
+}
+.summary__resist .num {
+  width: auto;
+  padding-left: 6px;
+}
+.summary__strong {
+  font-weight: 600 !important;
+}
+@media (max-width: 420px) {
+  .summary__vitals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .summary__list {
   list-style: none;

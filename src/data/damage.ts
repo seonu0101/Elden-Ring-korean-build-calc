@@ -10,6 +10,8 @@
 //     r < 0.125      0.1
 //   피해 = 공격 × f(r) × (1 − 경감률 / 100)
 //   속성마다 따로 계산해서 더한다. 물리는 공격 종류(기본·타격·참격·관통)의 경감률을 쓴다.
+//   상대가 젖어 있으면(비·물) 한 단계마다 화염 피해 ×0.9, 벼락 피해 ×1.1 (최대 2단계, 원본 사이트·커뮤니티 시트와 같다).
+//   상대 HP를 넣으면: 몇 대에 쓰러지는지 = ⌈HP ÷ 피해⌉, 유효 HP = HP × 공격 합 ÷ 피해 (방어·경감을 넣은 실제 체력)
 import { DAMAGE_TYPES } from '@/types'
 import type { DamageType, NegationType } from '@/types'
 
@@ -70,6 +72,15 @@ export function defenseMultiplier(attack: number, defense: number): { ratio: num
   return { ratio: r, multiplier: 0.1, step: { range: 'r < 0.125', expr: '0.1' } }
 }
 
+/** 젖음 한 단계의 받는 피해 배율 */
+export const WET_MULTIPLIER: Readonly<Partial<Record<DamageType, number>>> = { fire: 0.9, lightning: 1.1 }
+export const MAX_WET_STACKS = 2
+
+export function wetMultipliers(stacks: number): Partial<Record<DamageType, number>> {
+  const n = Math.max(0, Math.min(MAX_WET_STACKS, Math.floor(stacks)))
+  return Object.fromEntries(Object.entries(WET_MULTIPLIER).map(([d, m]) => [d, m ** n]))
+}
+
 export interface DamagePart {
   type: DamageType
   /** 모션 값·버프를 곱한 공격 */
@@ -81,6 +92,8 @@ export interface DamagePart {
   ratio: number
   multiplier: number
   step: DefenseStep
+  /** 상대가 받는 피해 배율 (젖음 등, 1이면 없음) */
+  taken: number
   damage: number
 }
 
@@ -94,12 +107,16 @@ export interface DamageInput {
   defense: Record<DamageType, number>
   negation: Record<NegationType, number>
   physicalType: PhysicalAttackType
+  /** 상대가 받는 피해 배율 (젖음: 화염 ×0.9, 벼락 ×1.1) */
+  takenMultiplier?: Partial<Record<DamageType, number>>
 }
 
 export interface DamageResult {
   parts: DamagePart[]
   /** 피해 합 (소수점 버림) */
   total: number
+  /** 모션 값·버프를 곱한 공격 합 (방어·경감 전) */
+  attackTotal: number
 }
 
 export function calculateDamage(input: DamageInput): DamageResult {
@@ -112,7 +129,25 @@ export function calculateDamage(input: DamageInput): DamageResult {
     const negationType: NegationType = d === 'physical' ? PHYSICAL_ATTACK_TYPES[input.physicalType] : d
     const negation = input.negation[negationType]
     const { ratio, multiplier, step } = defenseMultiplier(attack, defense)
-    parts.push({ type: d, attack, defense, negation, negationType, ratio, multiplier, step, damage: attack * multiplier * (1 - negation / 100) })
+    const taken = input.takenMultiplier?.[d] ?? 1
+    parts.push({
+      type: d, attack, defense, negation, negationType, ratio, multiplier, step, taken,
+      damage: attack * multiplier * (1 - negation / 100) * taken,
+    })
   }
-  return { parts, total: Math.floor(parts.reduce((sum, p) => sum + p.damage, 0)) }
+  return {
+    parts,
+    total: Math.floor(parts.reduce((sum, p) => sum + p.damage, 0)),
+    attackTotal: parts.reduce((sum, p) => sum + p.attack, 0),
+  }
+}
+
+/** 상대 HP를 몇 대에 깎는지 (피해가 0이면 null) */
+export function hitsToKill(hp: number, damage: number): number | null {
+  return damage > 0 && hp > 0 ? Math.ceil(hp / damage) : null
+}
+
+/** 유효 HP: 이 공격 기준으로 방어·경감까지 넣은 실제 체력 */
+export function effectiveHpFor(hp: number, result: Pick<DamageResult, 'total' | 'attackTotal'>): number | null {
+  return result.total > 0 && hp > 0 ? (hp * result.attackTotal) / result.total : null
 }

@@ -1,4 +1,4 @@
-import type { AffinityName, DamageType, NegationType, StatKey, StatusType } from '@/types'
+import type { AffinityName, DamageType, NegationType, ResistanceType, StatKey, StatusType } from '@/types'
 
 /** 방어력·경감률 항목 (물리는 표준·타격·참격·관통으로 나뉜다) */
 export const NEGATION_LABELS: Readonly<Record<NegationType, string>> = {
@@ -51,6 +51,14 @@ export const DAMAGE_LABELS: Readonly<Record<DamageType, string>> = {
   fire: '화염',
   lightning: '벼락',
   holy: '신성',
+}
+
+/** 상태이상 내성 (게임 한국어판 표기) */
+export const RESISTANCE_LABELS: Readonly<Record<ResistanceType, string>> = {
+  immunity: '면역',
+  robustness: '강건',
+  focus: '이성',
+  vitality: '항사',
 }
 
 export const STATUS_LABELS: Readonly<Record<StatusType, string>> = {

@@ -2,7 +2,17 @@
 // 장비 화면: 상대의 방어력·경감률을 넣으면 장착 무기의 실제 피해를 계산한다.
 import { computed, reactive, watch } from 'vue'
 import { calculateAttack } from '@/data/attackPower'
-import { calculateDamage, DAMAGE_CALC_STORAGE_KEY, PHYSICAL_ATTACK_LABELS, PHYSICAL_ATTACK_TYPES } from '@/data/damage'
+import {
+  calculateDamage,
+  DAMAGE_CALC_STORAGE_KEY,
+  effectiveHpFor,
+  hitsToKill,
+  MAX_WET_STACKS,
+  PHYSICAL_ATTACK_LABELS,
+  PHYSICAL_ATTACK_TYPES,
+  wetMultipliers,
+} from '@/data/damage'
+import { vitalValue } from '@/data/vitals'
 import type { PhysicalAttackType } from '@/data/damage'
 import { characterDefense, damageNegation } from '@/data/defense'
 import { DAMAGE_LABELS, NEGATION_LABELS } from '@/data/labels'
@@ -25,6 +35,10 @@ interface Settings {
   applyBuffs: boolean
   defense: Record<DamageType, number>
   negation: Record<NegationType, number>
+  /** 상대 HP (0이면 몇 대·유효 HP를 계산하지 않는다) */
+  targetHp: number
+  /** 상대가 젖은 단계 (0~2: 비, 물에 젖음) */
+  wet: number
 }
 
 const DEFAULTS: Settings = {
@@ -34,6 +48,8 @@ const DEFAULTS: Settings = {
   applyBuffs: true,
   defense: Object.fromEntries(DAMAGE_TYPES.map((d) => [d, 100])) as Record<DamageType, number>,
   negation: Object.fromEntries(NEGATION_TYPES.map((t) => [t, 0])) as Record<NegationType, number>,
+  targetHp: 0,
+  wet: 0,
 }
 
 function finite(v: unknown, fallback: number) {
@@ -50,6 +66,8 @@ function load(): Settings {
     if (typeof raw.applyBuffs === 'boolean') out.applyBuffs = raw.applyBuffs
     for (const d of DAMAGE_TYPES) out.defense[d] = finite(raw.defense?.[d], out.defense[d])
     for (const t of NEGATION_TYPES) out.negation[t] = finite(raw.negation?.[t], out.negation[t])
+    out.targetHp = Math.max(0, finite(raw.targetHp, out.targetHp))
+    out.wet = Math.max(0, Math.min(MAX_WET_STACKS, finite(raw.wet, out.wet)))
   } catch {
     // 저장된 값을 못 읽으면 기본값
   }
@@ -116,7 +134,15 @@ const result = computed(() => {
     defense: settings.defense,
     negation: settings.negation,
     physicalType: settings.physicalType,
+    takenMultiplier: wetMultipliers(settings.wet),
   })
+})
+
+/** 상대 HP를 넣었을 때: 몇 대에 쓰러지는지, 유효 HP */
+const survival = computed(() => {
+  const r = result.value
+  if (!r || settings.targetHp <= 0) return null
+  return { hits: hitsToKill(settings.targetHp, r.total), effectiveHp: effectiveHpFor(settings.targetHp, r) }
 })
 
 const hasBuff = computed(() => DAMAGE_TYPES.some((d) => buffs.summary.attack[d].multiplier !== 1))
@@ -130,12 +156,18 @@ function fillFromMe() {
   )
   for (const d of DAMAGE_TYPES) settings.defense[d] = defense[d]
   for (const t of NEGATION_TYPES) settings.negation[t] = Math.round(negation[t] * 1000) / 1000
+  const hpMultiplier = buffs.summary.others
+    .filter((o) => o.attribute === 'Maximum Health' && o.model === 'multiplicative')
+    .reduce((m, o) => m * o.total, 1)
+  settings.targetHp = vitalValue('hp', stats.finalAttributes.vigor, hpMultiplier)
 }
 
 function resetInputs() {
   Object.assign(settings.defense, DEFAULTS.defense)
   Object.assign(settings.negation, DEFAULTS.negation)
   settings.motionValue = 100
+  settings.targetHp = 0
+  settings.wet = 0
 }
 
 function setNumber(target: Record<string, number>, key: string, event: Event) {
@@ -188,6 +220,28 @@ function setNumber(target: Record<string, number>, key: string, event: Event) {
         <label class="dc__check">
           <input v-model="settings.applyBuffs" type="checkbox" data-testid="damage-buffs" />
           버프 적용{{ hasBuff ? '' : ' (켠 버프 없음)' }}
+        </label>
+      </div>
+      <div class="dc__controls">
+        <label class="dc__field">
+          <span>상대 HP</span>
+          <input
+            type="number"
+            class="dc__input dc__num"
+            min="0"
+            step="1"
+            :value="settings.targetHp"
+            data-testid="damage-target-hp"
+            @change="settings.targetHp = Math.max(0, Number(($event.target as HTMLInputElement).value) || 0)"
+          />
+        </label>
+        <label class="dc__field" title="비를 맞거나 물에 들어가면 한 단계씩 (최대 2): 화염 피해 ×0.9, 벼락 피해 ×1.1">
+          <span>상대 젖음</span>
+          <select v-model.number="settings.wet" class="dc__input" data-testid="damage-wet">
+            <option :value="0">없음</option>
+            <option :value="1">1단계 (화염 ×0.9 · 벼락 ×1.1)</option>
+            <option :value="2">2단계 (화염 ×0.81 · 벼락 ×1.21)</option>
+          </select>
         </label>
       </div>
 
@@ -252,7 +306,8 @@ function setNumber(target: Record<string, number>, key: string, event: Event) {
             <tr class="dc__formula-row">
               <td colspan="7">
                 {{ p.step.range }}: f = {{ p.step.expr }} = {{ num(p.multiplier, 4) }} → {{ num(p.attack, 2) }} ×
-                {{ num(p.multiplier, 4) }} × (1 − {{ num(p.negation, 3) }}/100) = {{ num(p.damage, 2) }}
+                {{ num(p.multiplier, 4) }} × (1 − {{ num(p.negation, 3) }}/100){{ p.taken !== 1 ? ` × ${num(p.taken, 2)} (젖음)` : '' }} =
+                {{ num(p.damage, 2) }}
               </td>
             </tr>
           </template>
@@ -262,11 +317,19 @@ function setNumber(target: Record<string, number>, key: string, event: Event) {
             <th scope="row" colspan="6">합계 ⌊{{ result.parts.map((p) => num(p.damage, 2)).join(' + ') || '0' }}⌋</th>
             <td class="num dc__total" data-testid="damage-total">{{ result.total }}</td>
           </tr>
+          <tr v-if="survival" data-testid="damage-survival">
+            <th scope="row" colspan="6">
+              상대 HP {{ settings.targetHp }} → 몇 대에 쓰러짐 ⌈{{ settings.targetHp }} ÷ {{ result.total }}⌉ · 유효 HP
+              {{ survival.effectiveHp ? num(survival.effectiveHp, 0) : '–' }}
+            </th>
+            <td class="num dc__total" data-testid="damage-hits">{{ survival.hits ?? '–' }}대</td>
+          </tr>
         </tfoot>
       </table>
       <p class="dc__note">
         공격 = 공격력 × 모션 값/100{{ settings.applyBuffs ? ' × 버프 배율' : '' }}, r = 공격 ÷ 방어력, 피해 = 공격 × f(r) × (1 − 경감률/100).
         속성마다 계산해서 더합니다. 물리는 고른 공격 종류의 경감률을 씁니다. 반격·약점·속성 상성 등은 넣지 않았습니다.
+        유효 HP = 상대 HP × 공격 합 ÷ 피해 (이 공격으로 깎아야 하는 실제 체력). "내 값 넣기"는 내 HP도 넣습니다.
       </p>
     </template>
   </section>

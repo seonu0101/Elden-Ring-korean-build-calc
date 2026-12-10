@@ -1,18 +1,12 @@
 <script setup lang="ts">
 import { PROTECTORS } from '@/data/items'
-import { NEGATION_LABELS } from '@/data/labels'
+import { NEGATION_LABELS, RESISTANCE_LABELS } from '@/data/labels'
 import { NEGATION_TYPES, PROTECTOR_TYPES } from '@/types'
 import type { ProtectorItem, ProtectorType, ResistanceType } from '@/types'
 import ItemDataTable from './ItemDataTable.vue'
 import type { TableColumn, TypeFilter } from './itemTable'
 
 const PART_LABELS: Record<ProtectorType, string> = { Head: '머리', Body: '몸통', Arms: '팔', Legs: '다리' }
-const RESISTANCE_LABELS: Record<ResistanceType, string> = {
-  immunity: '면역',
-  robustness: '강건',
-  focus: '이성',
-  vitality: '항사',
-}
 const RESISTANCE_TYPES: ResistanceType[] = ['immunity', 'robustness', 'focus', 'vitality']
 
 const fixed1 = (n: number) => n.toFixed(1)

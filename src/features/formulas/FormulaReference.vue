@@ -15,6 +15,9 @@ import { TALISMAN_ATTRIBUTE_LABELS } from '@/data/talismanEffects'
 import { reinforcementRates } from '@/data/upgrade'
 import { EQUIP_LOAD_GRAPH } from '@/data/equipLoad'
 import { VITAL_GRAPH, vitalTable, vitalValue } from '@/data/vitals'
+import { characterResistances, DISCOVERY_GRAPH, enduranceForRoll, itemDiscovery, RESISTANCE_KEYS, RESISTANCE_SOURCES } from '@/data/character'
+import { hitsToKill } from '@/data/damage'
+import { RESISTANCE_LABELS } from '@/data/labels'
 import { STACK_GROUPS } from '@/data/buffStacking'
 import type { BuffItem, WeaponItem } from '@/types'
 import { num, statGraphSteps } from './formulas'
@@ -105,6 +108,13 @@ const exVitals = {
   staminaRaw: curveAt(VITAL_GRAPH.stamina, 25, 1),
 }
 
+/** 상태이상 내성·발견력·구르기 예: 방랑기사 시작 능력치 (커뮤니티 시트 기본값과 같다) */
+const EX_VAGABOND = { vigor: 15, mind: 10, endurance: 11, strength: 14, dexterity: 13, intelligence: 9, faith: 9, arcane: 7 }
+const exResist = characterResistances(EX_VAGABOND, [])
+const RESIST_STAT_LABELS = { vigor: '생명력', endurance: '지구력', mind: '정신력', arcane: '신비' } as Record<string, string>
+const exDiscovery = itemDiscovery(EX_VAGABOND.arcane)
+const exRoll = { weight: 40, medium: enduranceForRoll(40, 'medium'), light: enduranceForRoll(40, 'light') }
+
 /** 양손 근력 보너스가 없는 무기군·무기 (이름 언어 설정을 따른다) */
 const noTwoHandTypes = computed(() => NO_TWO_HAND_BONUS_TYPES.map(weaponTypeName).join('·'))
 const noTwoHandWeapons = computed(() =>
@@ -172,6 +182,7 @@ const SECTIONS = [
   ['effects', '탈리스만·버프'],
   ['weight', '무게·강인도'],
   ['vitals', 'HP·FP·스태미나'],
+  ['resist', '내성·발견력·구르기'],
   ['tables', '참고 표'],
 ] as const
 </script>
@@ -407,6 +418,11 @@ const SECTIONS = [
       <ul class="fr__notes">
         <li>물리 피해는 공격 종류(기본·타격·참격·관통)에 맞는 경감률을 씁니다. 방어력은 물리 하나입니다.</li>
         <li>모션 값은 공격 동작마다의 배율입니다 (약공격 100% 등). 반격·약점 부위·패리 치명타 배율은 넣지 않았습니다.</li>
+        <li>상대가 젖어 있으면(비·물) 한 단계마다 화염 피해 ×0.9, 벼락 피해 ×1.1을 곱합니다 (최대 2단계).</li>
+        <li>
+          상대 HP를 넣으면: 몇 대 = ⌈HP ÷ 피해⌉, 유효 HP = HP × 공격 합 ÷ 피해 (방어·경감까지 넣은 실제 체력). 예: HP 1450, 피해
+          {{ exDamage.total }} → {{ hitsToKill(1450, exDamage.total) }}대.
+        </li>
       </ul>
       <div class="fr__example" data-testid="fr-damage-example">
         <div class="fr__example-title">예: 위 {{ itemName(LONGSWORD) }} 물리 공격 {{ num(exPhysAttack) }}, 상대 방어력 120 · 경감률 20%</div>
@@ -519,9 +535,53 @@ const SECTIONS = [
       </details>
     </section>
 
+    <!-- 상태이상 내성·발견력·구르기 -->
+    <section id="fr-resist" class="fr__section" data-testid="fr-resist">
+      <h3>12. 상태이상 내성·아이템 발견력·구르기</h3>
+      <div class="fr__formula">내성 = ⌊레벨 곡선(8개 능력치 합) + 능력치 곡선(해당 능력치)⌋ + Σ 방어구 내성 + Σ 탈리스만·버프</div>
+      <div class="fr__scroll">
+        <table class="fr__table">
+          <thead>
+            <tr>
+              <th>내성</th>
+              <th>막는 상태이상</th>
+              <th>레벨 곡선</th>
+              <th>능력치 곡선</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="k in RESISTANCE_KEYS" :key="k">
+              <th>{{ RESISTANCE_LABELS[k] }}</th>
+              <td>{{ { immunity: '독·부패', robustness: '출혈·동상', focus: '수면·발광', vitality: '즉사' }[k] }}</td>
+              <td>#{{ RESISTANCE_SOURCES[k].levelGraph }}</td>
+              <td>#{{ RESISTANCE_SOURCES[k].statGraph }} ({{ RESIST_STAT_LABELS[RESISTANCE_SOURCES[k].stat] }})</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="fr__formula">아이템 발견력 = 곡선 #{{ DISCOVERY_GRAPH }}(신비) × 100 + Σ "{{ attr('Item Discovery') }}" 효과</div>
+      <div class="fr__formula">필요 지구력 = 무게 &lt; 곡선 #220(지구력) × 장비 중량 배율 × 단계 비율(가벼움 0.3 · 보통 0.7) 이 되는 가장 작은 지구력</div>
+      <div class="fr__formula">강인도 = ⌊Σ 방어구 강인도 × Π 강인도 배율⌋ (예: 황소 탈리스만 ×1.333)</div>
+      <ul class="fr__notes">
+        <li>레벨 곡선은 방어력과 같이 8개 능력치 합을, 능력치 곡선은 탈리스만·버프를 더한 능력치를 씁니다.</li>
+        <li>"조건이 붙은 효과"(예: 성배병을 마실 때 내성 증가)는 항상 켜져 있지 않아 더하지 않습니다.</li>
+      </ul>
+      <div class="fr__example" data-testid="fr-resist-example">
+        <div class="fr__example-title">예: 방랑기사 시작 능력치 (8개 합 {{ Object.values(EX_VAGABOND).reduce((a, b) => a + b, 0) }}), 방어구 없음</div>
+        <div>
+          <template v-for="(k, i) in RESISTANCE_KEYS" :key="k">{{ i ? ' · ' : '' }}{{ RESISTANCE_LABELS[k] }} <b>{{ exResist[k].total }}</b></template>
+        </div>
+        <div>발견력 = {{ num(exDiscovery / 100) }} × 100 = <b>{{ Math.floor(exDiscovery + 1e-9) }}</b> (신비 {{ EX_VAGABOND.arcane }})</div>
+        <div>
+          무게 {{ exRoll.weight }}: 보통 구르기 지구력 <b>{{ exRoll.medium ?? '불가' }}</b> · 가벼운 구르기 지구력
+          <b>{{ exRoll.light ?? '불가' }}</b>
+        </div>
+      </div>
+    </section>
+
     <!-- 표 -->
     <section id="fr-tables" class="fr__section" data-testid="fr-tables">
-      <h3>12. 참고 표</h3>
+      <h3>13. 참고 표</h3>
 
       <details class="fr__details" open>
         <summary>강화 배율 (일반 무기 강화 표 0)</summary>
