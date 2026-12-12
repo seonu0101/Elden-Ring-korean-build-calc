@@ -233,7 +233,7 @@ function confirmReset() {
         </tr>
       </tbody>
     </table>
-    <p class="summary__note">방어력은 스탯 화면의 능력치, 경감률은 장착한 방어구와 탈리스만·켠 버프의 경감 효과로 계산합니다.</p>
+    <p class="summary__note">방어력은 스탯 화면의 능력치, 경감률은 장착한 방어구(방어구 효과 포함)와 탈리스만·켠 버프의 경감 효과로 계산합니다.</p>
 
     <table class="summary__defense summary__resist" data-testid="resistance-table">
       <caption>상태이상 내성</caption>

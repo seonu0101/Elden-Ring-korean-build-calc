@@ -16,7 +16,7 @@ import { TALISMAN_ATTRIBUTE_LABELS, isEnemyEffect } from './talismanEffects'
 export interface EffectSource {
   id: string
   name: string
-  type: 'talisman' | 'spell' | 'item'
+  type: 'talisman' | 'protector' | 'spell' | 'item'
   effects: TalismanEffect[]
 }
 

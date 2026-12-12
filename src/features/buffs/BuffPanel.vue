@@ -155,6 +155,15 @@ const hasAnyEffect = computed(
         <span class="bp__chip-kind">탈리스만</span>{{ itemName(t) }}
       </li>
       <li
+        v-for="p in buffs.equippedArmorWithEffects"
+        :key="p.id"
+        class="bp__chip bp__chip--talisman"
+        title="효과가 있는 장착 방어구 (장비 칸에서 바꿉니다)"
+        data-testid="armor-chip"
+      >
+        <span class="bp__chip-kind">방어구</span>{{ itemName(p) }}
+      </li>
+      <li
         v-for="b in buffs.selectedBuffs"
         :key="b.id"
         class="bp__chip"
@@ -167,8 +176,11 @@ const hasAnyEffect = computed(
         <span v-if="buffs.stacking.overridden.has(b.id)" class="bp__chip-stack" data-testid="stack-badge">중첩 불가</span>
         <button type="button" class="bp__chip-remove" :aria-label="`${itemName(b)} 끄기`" @click="buffs.remove(b.id)">×</button>
       </li>
-      <li v-if="!buffs.equippedTalismans.length && !buffs.selectedBuffs.length" class="bp__empty">
-        장착한 탈리스만과 켠 버프가 없습니다
+      <li
+        v-if="!buffs.equippedTalismans.length && !buffs.equippedArmorWithEffects.length && !buffs.selectedBuffs.length"
+        class="bp__empty"
+      >
+        장착한 탈리스만·효과 있는 방어구와 켠 버프가 없습니다
       </li>
     </ul>
 

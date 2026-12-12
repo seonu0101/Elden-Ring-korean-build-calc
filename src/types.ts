@@ -113,6 +113,8 @@ export interface ProtectorItem {
   resistances: Record<ResistanceType, number>
   /** 0: 본편, 1: Shadow of the Erdtree */
   content: number
+  /** 특수 효과·추가 능력치 (탈리스만과 같은 형식). 없는 방어구가 대부분이다 */
+  effects?: TalismanEffect[]
 }
 
 /** 탈리스만 효과 하나 (원본 사이트 데이터 그대로) */

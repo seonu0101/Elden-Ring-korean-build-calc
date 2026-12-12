@@ -334,7 +334,7 @@ function findRecordValues(root, keys, minCount) {
 const NEGATION_TYPES = ['physical', 'strike', 'slash', 'pierce', 'magic', 'fire', 'lightning', 'holy']
 const RESISTANCE_TYPES = ['immunity', 'robustness', 'focus', 'vitality']
 
-/** 방어구: 부위, 무게, 강인도, 속성별 피해 경감률(%), 상태이상 내성 */
+/** 방어구: 부위, 무게, 강인도, 속성별 피해 경감률(%), 상태이상 내성, 특수 효과 */
 async function importProtectors(ast, url) {
   const raw = findRecordValues(ast, ['absorptions', 'resistances', 'category'], 100)
   if (!raw) throw new Error('방어구 데이터를 찾지 못했습니다')
@@ -349,6 +349,8 @@ async function importProtectors(ast, url) {
     absorptions: Object.fromEntries(NEGATION_TYPES.map((t) => [t, p.absorptions?.[t] ?? 0])),
     resistances: Object.fromEntries(RESISTANCE_TYPES.map((t) => [t, p.resistances?.[t] ?? 0])),
     content: Array.isArray(p.dlc) ? (p.dlc[0] ?? 0) : 0,
+    // 특수 효과·추가 능력치 (예: 지력 +3, 최대 HP ×1.05, 가시 주문 공격력 ×1.06). 없으면 적지 않는다
+    ...(Array.isArray(p.effects) && p.effects.length ? { effects: p.effects.map(toEffect) } : {}),
   }))
   const seen = new Set()
   for (const p of protectors) {

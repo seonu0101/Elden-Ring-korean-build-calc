@@ -3,6 +3,7 @@ import { PROTECTORS } from '@/data/items'
 import { NEGATION_LABELS, RESISTANCE_LABELS } from '@/data/labels'
 import { NEGATION_TYPES, PROTECTOR_TYPES } from '@/types'
 import type { ProtectorItem, ProtectorType, ResistanceType } from '@/types'
+import { talismanEffectText } from '@/data/talismanEffects'
 import ItemDataTable from './ItemDataTable.vue'
 import type { TableColumn, TypeFilter } from './itemTable'
 
@@ -46,6 +47,16 @@ const columns: TableColumn<ProtectorItem>[] = [
     value: (p) => p.resistances[t],
     faint: (p) => !p.resistances[t],
   })),
+  {
+    key: 'effect',
+    label: '효과',
+    title: '추가 능력치·특수 효과 (장착하면 장비 화면 계산에 들어갑니다)',
+    wide: true,
+    value: (p) => (p.effects?.length ? talismanEffectText({ effects: p.effects }) : ''),
+    display: (p) => (p.effects?.length ? talismanEffectText({ effects: p.effects }) : '–'),
+    faint: (p) => !p.effects?.length,
+    card: 'text',
+  },
 ]
 
 const typeFilter: TypeFilter<ProtectorItem> = {
@@ -63,6 +74,6 @@ const typeFilter: TypeFilter<ProtectorItem> = {
     :columns="columns"
     :type-filter="typeFilter"
     csv-name="armor"
-    note="경감률은 방어구 한 개의 값입니다. 여러 개를 입으면 곱해서 합칩니다 (장비 화면 요약에서 합친 값을 볼 수 있습니다). 면역은 독·부패, 강건은 출혈·동상, 이성은 수면·발광, 항사는 즉사에 대한 내성입니다."
+    note="경감률은 방어구 한 개의 값입니다. 효과(추가 능력치·특수 효과)는 장착하면 장비 화면의 능력치·HP·경감률·공격력 계산에 들어갑니다. 여러 개를 입으면 곱해서 합칩니다 (장비 화면 요약에서 합친 값을 볼 수 있습니다). 면역은 독·부패, 강건은 출혈·동상, 이성은 수면·발광, 항사는 즉사에 대한 내성입니다."
   />
 </template>

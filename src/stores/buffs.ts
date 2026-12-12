@@ -6,7 +6,7 @@ import type { EffectSource } from '@/data/effects'
 import { BUFFS_BY_ID } from '@/data/items'
 import { itemName } from '@/data/names'
 import { useCharacterStore } from '@/stores/character'
-import type { BuffItem, TalismanItem } from '@/types'
+import type { BuffItem, ProtectorItem, TalismanItem } from '@/types'
 
 export const BUFFS_STORAGE_KEY = 'er-planner/buffs/v1'
 
@@ -56,13 +56,18 @@ export const useBuffsStore = defineStore('buffs', () => {
   const equippedTalismans = computed<TalismanItem[]>(() =>
     character.equippedItems.filter((i): i is TalismanItem => i.kind === 'talisman'),
   )
+  /** 효과(추가 능력치·특수 효과)가 있는 장착 방어구 */
+  const equippedArmorWithEffects = computed<ProtectorItem[]>(() =>
+    character.equippedProtectors.filter((p) => p.effects?.length),
+  )
 
   /** 중첩 규칙: 같은 묶음 버프는 나중에 켠 것만 적용된다 */
   const stacking = computed(() => resolveStacking(selectedBuffs.value))
 
-  /** 합칠 효과: 장착한 탈리스만 + 켠 버프 중 실제로 적용되는 것 */
+  /** 합칠 효과: 장착한 탈리스만 + 효과가 있는 장착 방어구 + 켠 버프 중 실제로 적용되는 것 */
   const sources = computed<EffectSource[]>(() => [
     ...equippedTalismans.value.map((t) => ({ id: t.id, name: itemName(t), type: 'talisman' as const, effects: t.effects })),
+    ...equippedArmorWithEffects.value.map((p) => ({ id: p.id, name: itemName(p), type: 'protector' as const, effects: p.effects! })),
     ...stacking.value.active.map((b) => ({ id: b.id, name: itemName(b), type: b.kind, effects: b.effects })),
   ])
 
@@ -80,5 +85,5 @@ export const useBuffsStore = defineStore('buffs', () => {
     selected.value = []
   }
 
-  return { selected, pvp, selectedBuffs, equippedTalismans, stacking, sources, summary, add, remove, clear }
+  return { selected, pvp, selectedBuffs, equippedTalismans, equippedArmorWithEffects, stacking, sources, summary, add, remove, clear }
 })

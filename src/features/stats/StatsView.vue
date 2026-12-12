@@ -133,7 +133,7 @@ function numberFrom(event: Event) {
           <span
             class="sv__final"
             :class="{ 'is-boosted': stats.bonusAttributes[key] }"
-            :title="stats.bonusAttributes[key] ? '탈리스만·버프 포함 최종 능력치' : undefined"
+            :title="stats.bonusAttributes[key] ? '탈리스만·방어구 효과·버프 포함 최종 능력치' : undefined"
             :data-testid="`final-${key}`"
           >
             <template v-if="stats.bonusAttributes[key]">
@@ -144,7 +144,7 @@ function numberFrom(event: Event) {
         </label>
       </div>
       <p v-if="Object.values(stats.bonusAttributes).some((v) => v)" class="sv__bonus-note" data-testid="bonus-note">
-        → 뒤의 값은 장착한 탈리스만과 장비 화면에서 켠 버프를 더한 최종 능력치입니다(최대 99). 공격력·축적치·방어력·요구
+        → 뒤의 값은 장착한 탈리스만·방어구 효과와 장비 화면에서 켠 버프를 더한 최종 능력치입니다(최대 99). 공격력·축적치·방어력·요구
         능력치는 이 값으로 계산합니다.
       </p>
 
