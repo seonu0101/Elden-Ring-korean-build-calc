@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import EquipmentSummary from '@/components/EquipmentSummary.vue'
 import { nameLanguage } from '@/data/names'
 import BuffPanel from '@/features/buffs/BuffPanel.vue'
@@ -7,6 +7,7 @@ import DamageCalculator from '@/features/damage/DamageCalculator.vue'
 import FormulaReference from '@/features/formulas/FormulaReference.vue'
 import GameMenuSimulator from '@/features/gameMenu/GameMenuSimulator.vue'
 import LedgerView from '@/features/ledger/LedgerView.vue'
+import BuildPlanner from '@/features/planner/BuildPlanner.vue'
 import ArmorTable from '@/features/itemTables/ArmorTable.vue'
 import BuffTable from '@/features/itemTables/BuffTable.vue'
 import TalismanTable from '@/features/itemTables/TalismanTable.vue'
@@ -24,6 +25,42 @@ function loadView(): View {
   } catch {
     return 'equipment'
   }
+}
+
+/**
+ * 페이지: 빌드 계산기(기본)와 빌드 플래너(#planner).
+ * 주소의 #로 나눠서, 플래너 주소를 따로 공유하거나 브라우저 뒤로 가기로 돌아올 수 있다.
+ */
+type Page = 'calc' | 'planner'
+const PLANNER_HASH = '#planner'
+function pageFromHash(): Page {
+  return window.location.hash === PLANNER_HASH ? 'planner' : 'calc'
+}
+const page = ref<Page>(pageFromHash())
+function onHashChange() {
+  page.value = pageFromHash()
+}
+onMounted(() => {
+  window.addEventListener('hashchange', onHashChange)
+  window.addEventListener('popstate', onHashChange)
+})
+onUnmounted(() => {
+  window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('popstate', onHashChange)
+})
+
+function goTo(next: Page) {
+  if (page.value === next) return
+  const url = window.location.pathname + window.location.search + (next === 'planner' ? PLANNER_HASH : '')
+  window.history.pushState(null, '', url)
+  page.value = next
+  window.scrollTo(0, 0)
+}
+
+/** 플래너에서 빌드를 불러오면 계산기의 장비 화면으로 간다 */
+function openCalcEquipment() {
+  view.value = 'equipment'
+  goTo('calc')
 }
 
 const view = ref<View>(loadView())
@@ -47,20 +84,28 @@ function showActiveTab() {
   el.scrollLeft = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2
 }
 onMounted(showActiveTab)
-watch(view, () => nextTick(showActiveTab))
+watch([view, page], () => nextTick(showActiveTab))
 </script>
 
 <template>
   <div
     class="app"
-    :class="{
+    :class="page === 'planner' ? 'app--medium' : {
       'app--wide': view === 'weapons' || view === 'armor' || view === 'talismans' || view === 'buffs' || view === 'ledger',
       'app--medium': view === 'stats' || view === 'formulas',
     }"
   >
     <header class="app__header">
-      <h1 class="app__title">Build Calc</h1>
-      <nav ref="nav" class="app__nav" aria-label="화면">
+      <h1 class="app__title">{{ page === 'planner' ? 'Build Planner' : 'Build Calc' }}</h1>
+      <button
+        type="button"
+        class="app__page"
+        :data-testid="page === 'planner' ? 'go-calc' : 'go-planner'"
+        @click="goTo(page === 'planner' ? 'calc' : 'planner')"
+      >
+        {{ page === 'planner' ? '← 빌드 계산기' : '빌드 플래너 →' }}
+      </button>
+      <nav v-if="page === 'calc'" ref="nav" class="app__nav" aria-label="화면">
         <button type="button" :class="{ 'is-active': view === 'equipment' }" @click="view = 'equipment'">장비</button>
         <button type="button" :class="{ 'is-active': view === 'weapons' }" @click="view = 'weapons'">무기 표</button>
         <button type="button" :class="{ 'is-active': view === 'armor' }" data-testid="nav-armor" @click="view = 'armor'">
@@ -120,7 +165,10 @@ watch(view, () => nextTick(showActiveTab))
     </header>
 
     <!-- 시뮬레이터는 장비 화면에서만 마운트해서, 표를 볼 때는 키 입력을 가로채지 않게 한다 -->
-    <main v-if="view === 'equipment'" class="app__layout">
+    <main v-if="page === 'planner'">
+      <BuildPlanner @open-calc="openCalcEquipment" />
+    </main>
+    <main v-else-if="view === 'equipment'" class="app__layout">
       <div class="app__column">
         <GameMenuSimulator />
         <BuffPanel />
@@ -171,14 +219,41 @@ watch(view, () => nextTick(showActiveTab))
   margin-bottom: 32px;
 }
 .app__title {
+  flex-shrink: 0;
+  white-space: nowrap;
   margin: 0;
   font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .app__nav {
+  position: relative;
   display: flex;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.app__nav::-webkit-scrollbar {
+  display: none;
+}
+.app__nav button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.app__page {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.app__page:hover {
+  border-color: var(--text-muted);
 }
 .app__nav button {
   padding: 4px 12px;
@@ -259,6 +334,10 @@ watch(view, () => nextTick(showActiveTab))
   .app__nav button {
     flex-shrink: 0;
     white-space: nowrap;
+  }
+  .app__page {
+    padding: 3px 10px;
+    font-size: 12px;
   }
 }
 </style>

@@ -45,7 +45,7 @@ export const ATTRIBUTE_LABELS: Readonly<Record<AttributeKey, string>> = {
 export type Attributes = Record<AttributeKey, number>
 
 /** 탈리스만·버프 효과 이름(원본 데이터) → 능력치 */
-const EFFECT_ATTRIBUTE_KEYS: Readonly<Record<string, AttributeKey>> = {
+export const EFFECT_ATTRIBUTE_KEYS: Readonly<Record<string, AttributeKey>> = {
   Vigor: 'vigor',
   Mind: 'mind',
   Endurance: 'endurance',
@@ -56,7 +56,7 @@ const EFFECT_ATTRIBUTE_KEYS: Readonly<Record<string, AttributeKey>> = {
   Arcane: 'arcane',
 }
 
-const DEFAULT_ATTRIBUTES: Attributes = {
+export const DEFAULT_ATTRIBUTES: Attributes = {
   vigor: 40,
   mind: 20,
   endurance: 25,
@@ -67,7 +67,7 @@ const DEFAULT_ATTRIBUTES: Attributes = {
   arcane: 10,
 }
 
-interface StatsSnapshot {
+export interface StatsSnapshot {
   attributes: Attributes
   twoHanded: boolean
   upgradeRegular: number
@@ -146,18 +146,33 @@ export const useStatsStore = defineStore('stats', () => {
   /** 태생의 초기 능력치 (이보다 낮게 내릴 수 없다) */
   const minimums = computed(() => minimumAttributes(startingClass.value))
 
+  function toSnapshot(): StatsSnapshot {
+    return {
+      attributes: attributes.value,
+      twoHanded: twoHanded.value,
+      upgradeRegular: upgradeRegular.value,
+      upgradeSomber: upgradeSomber.value,
+      upgradeLinked: upgradeLinked.value,
+      affinityBySlot: affinityBySlot.value,
+      startingClass: startingClass.value,
+    }
+  }
+
+  /** 빌드 플래너에서 저장한 빌드를 불러올 때 쓴다 (검사를 거친 값만 받는다) */
+  function applySnapshot(snapshot: Partial<StatsSnapshot>) {
+    startingClass.value = snapshot.startingClass ?? null
+    attributes.value = { ...(snapshot.attributes ?? minimumAttributes(startingClass.value)) }
+    if (snapshot.twoHanded !== undefined) twoHanded.value = snapshot.twoHanded
+    if (snapshot.upgradeRegular !== undefined) upgradeRegular.value = snapshot.upgradeRegular
+    if (snapshot.upgradeSomber !== undefined) upgradeSomber.value = snapshot.upgradeSomber
+    if (snapshot.upgradeLinked !== undefined) upgradeLinked.value = snapshot.upgradeLinked
+    affinityBySlot.value = { ...(snapshot.affinityBySlot ?? {}) }
+  }
+
   watch(
     [attributes, twoHanded, upgradeRegular, upgradeSomber, upgradeLinked, affinityBySlot, startingClass],
     () => {
-      const snapshot: StatsSnapshot = {
-        attributes: attributes.value,
-        twoHanded: twoHanded.value,
-        upgradeRegular: upgradeRegular.value,
-        upgradeSomber: upgradeSomber.value,
-        upgradeLinked: upgradeLinked.value,
-        affinityBySlot: affinityBySlot.value,
-        startingClass: startingClass.value,
-      }
+      const snapshot = toSnapshot()
       try {
         localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(snapshot))
       } catch {
@@ -263,5 +278,7 @@ export const useStatsStore = defineStore('stats', () => {
     affinityFor,
     setAffinity,
     resetAttributes,
+    toSnapshot,
+    applySnapshot,
   }
 })
